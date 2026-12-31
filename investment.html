@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My investment book</title>
+<meta name="claude:search" content="An investment ledger in cedis. Record funds in, funds out, profits and losses, and see the balance, net profit or loss and return. Includes a backup code.">
+<style>
+:root{color-scheme:light;--bg:#e7efe9;--card:#fff;--ink:#12352a;--line:#b9cec2;--up:#0f7a4f;--down:#b3372b}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0e1f19;--card:#162c24;--ink:#e6f2ec;--line:#345446;--up:#3cc98a;--down:#ff8a7a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1f19;--card:#162c24;--ink:#e6f2ec;--line:#345446;--up:#3cc98a;--down:#ff8a7a}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:32rem;margin:auto;padding:1rem}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:.4rem;padding:.55rem;width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.5rem 0}
+.box,li{background:var(--card);border:1px solid var(--line);border-radius:.4rem;padding:.6rem}
+.box b{display:block;font-size:1.3rem}
+ul{list-style:none;padding:0}
+li{display:flex;gap:.5rem;justify-content:space-between;align-items:center;margin-bottom:.4rem}
+li button{width:auto}
+.up{color:var(--up)}.down{color:var(--down)}
+</style></head><body><main>
+<h1>My investment book</h1>
+<div class="two" id="sum"></div>
+<h2>Add a record</h2>
+<div class="two"><select id="type" aria-label="Type"><option value="in">Funds in</option><option value="out">Funds out</option><option value="profit">Profit</option><option value="loss">Loss</option></select><input id="date" type="date" aria-label="Date"></div>
+<div class="two"><input id="amt" type="number" min="0" step="any" inputmode="decimal" placeholder="Amount (GH₵)" aria-label="Amount"><input id="note" placeholder="Note, e.g. T-bill" aria-label="Note"></div>
+<button id="add">Add record</button>
+<p id="status" role="status">Loading…</p>
+<h2>History</h2><ul id="list"></ul>
+<h2>Backup</h2><textarea id="code" rows="4" aria-label="Backup code"></textarea>
+<div class="two"><button id="make">Show my code</button><button id="restore">Restore</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),KEY='investbook';
+let items=[],db=null,uid='',ready=false,busy=false,dirty=false,armed='';
+const say=t=>$('status').textContent=t;
+const money=n=>(n<0?'−':'')+'GH₵ '+Math.abs(n).toLocaleString('en',{maximumFractionDigits:2});
+const labels={in:'Funds in',out:'Funds out',profit:'Profit',loss:'Loss'};
+const el=(tag,text,cls)=>Object.assign(document.createElement(tag),{textContent:text,className:cls||''});
+function draw(){
+ const t={in:0,out:0,profit:0,loss:0};items.forEach(i=>t[i.type]+=i.amount);
+ const net=t.profit-t.loss,bal=t.in-t.out+net,box=$('sum');box.textContent='';
+ [['Balance',money(bal)],[net<0?'Net loss':'Net profit',money(net),net<0?'down':'up'],['Funds in',money(t.in)],['Funds out',money(t.out)],['Profits',money(t.profit),'up'],['Losses',money(t.loss),'down'],['Return on funds in',t.in?(net/t.in*100).toFixed(1)+'%':'–'],['Records',items.length]].forEach(([a,b,c])=>{const d=el('div',a,'box');d.appendChild(el('b',b,c));box.appendChild(d)});
+ const list=$('list');list.textContent='';
+ if(!items.length)list.appendChild(el('li','No records yet. Add your first funds in above.'));
+ [...items].sort((a,b)=>b.date.localeCompare(a.date)).forEach(i=>{
+  const li=el('li',''),bad=i.type==='loss'||i.type==='out',del=el('button','Delete');
+  li.append(el('span',i.date+' · '+labels[i.type]+(i.note?' · '+i.note:'')),el('strong',money(i.amount),bad?'down':'up'),del);
+  del.onclick=()=>{if(!ready)return;if(del.textContent==='Delete'){del.textContent='Sure?';return}items=items.filter(x=>x!==i);draw();save()};
+  list.appendChild(li)});
+}
+async function save(){
+ dirty=true;
+ if(!db){try{localStorage.setItem(KEY,JSON.stringify(items));say('Saved on this device only.')}catch(e){say('Could not save on this device.')}return}
+ if(busy)return;busy=true;say('Saving…');
+ try{while(dirty){dirty=false;await db.doc('data/users/'+uid+'/ledger').set({items})}say('Saved.')}
+ catch(e){dirty=true;say('Not saved. Check your internet, then add or delete again.')}
+ busy=false;
+}
+$('add').onclick=()=>{
+ const amount=Number($('amt').value),date=$('date').value;
+ if(!ready)return;if(!(amount>0)||!date)return say('Enter a date and an amount above zero.');
+ items.push({date,type:$('type').value,amount,note:$('note').value.trim()});$('amt').value=$('note').value='';draw();save()};
+$('make').onclick=()=>{if(!ready)return;$('code').value=JSON.stringify(items);$('code').select();say('Copy the code and keep it safe.')};
+$('restore').onclick=()=>{if(!ready)return;
+ try{const text=$('code').value,o=JSON.parse(text);
+  if(!Array.isArray(o)||!o.every(i=>i&&labels.hasOwnProperty(i.type)&&Number.isFinite(i.amount)&&typeof i.date==='string'))throw 0;
+  if(armed!==text){armed=text;return say('This replaces all records. Tap Restore again to confirm.')}
+  items=o;armed='';draw();save()}catch(e){say('That code is not valid.')}};
+const n=new Date();$('date').value=new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+draw();
+(async()=>{
+ try{if(window.claude){const u=await claude.use('user'),d=await claude.use('db');if(u&&d){uid=await u.id();if(uid)db=d}}}catch(e){db=null}
+ if(!db){try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}ready=true;say('Records are saved on this device only.');draw();return}
+ db.doc('data/users/'+uid+'/ledger').onSnapshot(s=>{
+  if(!s.exists&&s.metadata.fromCache)return;
+  if(!busy&&!dirty)items=s.exists?JSON.parse(JSON.stringify(s.data().items||[])):[];
+  ready=true;say('Ready.');draw()},()=>say('Could not load. Close and open the page again.'));
+})();
+</script></body></html>
