@@ -31,14 +31,24 @@ input{width:7rem;padding:.4rem;background:var(--card);border:1px solid var(--lin
 .months small{display:block;color:var(--mute)}
 #total{font-size:2.2rem;font-weight:800}
 #status{color:var(--mute);font-size:.85rem;min-height:1.2em}
+.track{height:12px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+#fill{height:100%;background:var(--gold);width:0}
+.chart{display:flex;align-items:flex-end;gap:4px;height:120px}
+.chart div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-size:.75rem}
+.chart i{display:block;background:var(--tick);border-radius:3px 3px 0 0}
+textarea{width:100%;min-height:5rem;font:12px monospace;background:var(--card);color:var(--ink);border:1px solid var(--line)}
 </style></head><body><main>
 <h1>My savings card</h1>
 <div class="bar"><label for="amt">I save each time (GH₵)</label><input id="amt" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 10"></div>
-<div id="total"></div><div id="stats"></div>
+<div class="bar"><label for="goal">Year goal (GH₵)</label><input id="goal" type="number" min="0" step="any" inputmode="decimal"></div>
+<div id="total"></div><div class="track"><div id="fill"></div></div><p id="goaltext"></p><div id="stats"></div>
 <div class="bar"><button id="prev" aria-label="Previous month">‹</button><strong id="title"></strong><button id="next" aria-label="Next month">›</button></div>
 <div class="card"><div class="grid" id="cal"></div></div>
 <p id="status" role="status">Loading your card…</p>
 <h2 id="yh"></h2><div class="months" id="months"></div>
+<h2>Monthly chart</h2><div class="chart" id="chart"></div>
+<h2>Backup</h2><p>Copy this code and keep it safe. To move your ticks to another phone, paste it there and tap Restore.</p>
+<textarea id="code" aria-label="Backup code"></textarea><div class="bar"><button id="make">Show my code</button><button id="restore">Restore</button></div><p id="bmsg" role="status"></p>
 </main>
 <script>
 const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0');
@@ -67,8 +77,32 @@ function draw(){
   b.textContent=n.slice(0,3);if(i===m)b.className='sel';
   b.appendChild(Object.assign(document.createElement('small'),{textContent:ks.length+' ✓, '+money(sum(ks))}));
   b.onclick=()=>{m=i;draw()};box.appendChild(b)});
- $('amt').disabled=!ready;if(document.activeElement!==$('amt'))$('amt').value=d.amount||'';
+ extra(d,keys,sum(keys));
+ $('amt').disabled=$('goal').disabled=!ready;if(document.activeElement!==$('goal'))$('goal').value=d.goal||'';if(document.activeElement!==$('amt'))$('amt').value=d.amount||'';
 }
+function extra(d,keys,total){
+ const day=864e5,start=Date.UTC(y,0,1),len=(Date.UTC(y+1,0,1)-start)/day;
+ const gone=Math.max(0,Math.min(len,(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-start)/day+1));
+ let best=0,run=0,prev=0;
+ keys.slice().sort().forEach(k=>{const t=Date.UTC(y,k.slice(0,2)-1,+k.slice(3));run=t-prev===day?run+1:1;prev=t;best=Math.max(best,run)});
+ $('stats').textContent+=' Best streak: '+best+'.'+(gone?' Success rate: '+Math.min(100,Math.round(keys.length/gone*100))+'%. At this pace: '+money(total/gone*len)+' by year end.':'');
+ const g=d.goal||0,left=Math.max(0,g-total),rest=len-gone;
+ $('fill').style.width=g?Math.min(100,total/g*100)+'%':'0';
+ $('goaltext').textContent=!g?'Set a goal to track your progress.':!left?'Goal reached.':money(left)+' to go'+(rest?', about '+money(Math.ceil(left/rest*100)/100)+' a day.':'.');
+ const sums=names.map((n,i)=>keys.filter(k=>k.startsWith(pad(i+1))).reduce((a,k)=>a+d.days[k],0)),max=Math.max(...sums,1),c=$('chart');c.textContent='';
+ sums.forEach((v,i)=>{const col=document.createElement('div'),b=document.createElement('i');b.style.height=v/max*85+'%';col.title=names[i]+': '+money(v);col.append(b,names[i][0]);c.appendChild(col)});
+}
+$('goal').onchange=e=>{cur().goal=Math.max(0,Number(e.target.value)||0);draw();save()};
+$('make').onclick=()=>{if(!ready)return;$('code').value=JSON.stringify({year:y,...cur()});$('code').select();$('bmsg').textContent='Code for '+y+' is ready. Copy it.'};
+let armed='';
+$('restore').onclick=()=>{const msg=t=>$('bmsg').textContent=t;if(!ready)return;
+ try{const text=$('code').value,o=JSON.parse(text);
+  if(o.year!==y)return msg('This code is not for '+y+'. Move to the right year first.');
+  if(!o.days||!Object.entries(o.days).every(([k,v])=>/^\d\d-\d\d$/.test(k)&&Number.isFinite(v)))throw 0;
+  if(armed!==text){armed=text;return msg('This replaces your '+y+' ticks. Tap Restore again to confirm.')}
+  years[y]={amount:Number(o.amount)||0,goal:Number(o.goal)||0,days:o.days};armed='';draw();save();msg('Restored.')}
+ catch(e){msg('That code is not valid. Copy the whole code and try again.')}
+};
 const say=t=>$('status').textContent=t;
 let busy=false,dirty=new Set();
 async function save(){
